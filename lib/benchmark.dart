@@ -63,3 +63,18 @@ Future<String> runAll() async {
   final small = await runDecodeBenchmark(targetWidth: 800);
   return '$full\n\n$small\n';
 }
+
+/// Decodes [name] at full size forever, printing each decode time.
+Future<void> decodeLoop(String name) async {
+  final bytes = (await rootBundle.load('assets/$name')).buffer.asUint8List();
+  while (true) {
+    final sw = Stopwatch()..start();
+    final codec = await ui.instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
+    sw.stop();
+    frame.image.dispose();
+    codec.dispose();
+    // ignore: avoid_print
+    print('decodeLoop $name: ${sw.elapsedMilliseconds} ms');
+  }
+}

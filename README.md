@@ -50,13 +50,55 @@ Median of 10 decodes after one warm-up, in ms.
 | 1000x750, sRGB profile | 9.5 | 32.8 |
 | 1000x750, **Display P3 profile** | **120.3** | 24.2 |
 
-With Impeller, a 12 MP Display P3 JPEG takes **~37x** longer to decode than the
+With Impeller, a 12 MP Display P3 JPEG takes ~37x longer to decode than the
 identical image without a profile (2.9 s vs 76 ms). With Skia there is no
-penalty. An sRGB profile costs nothing, so the cost is the P3→sRGB conversion
-forced in `ImageDecoderImpeller::DecompressTexture`
-(`makeColorSpace(SkColorSpace::MakeSRGB())`, added in #166957).
+penalty, and an sRGB profile costs nothing.
 
-Real-world impact: Pixel camera photos are Display P3 JPEGs, so on a Pixel any
-app that decodes camera photos at full size (previews, resizing before upload,
-etc.) pays ~3 s per decode on a current flagship. Found while investigating
-~10 s image-send delays in a Matrix chat client.
+## Root cause
+
+The time is not the colour maths itself. It is CPU reads from uncached memory:
+
+1. `ImageDecoderImpeller` decodes into an `ImpellerAllocator` buffer:
+   `StorageMode::kHostVisible` with `readback = false`, which the Vulkan
+   backend allocates with `VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT`.
+   On this device that is a `HOST_COHERENT`, **not** `HOST_CACHED` memory type.
+2. For an RGBA8888 destination, `SkJpegCodec` applies the colour transform
+   **in place**: libjpeg-turbo writes each row into the destination, then
+   `skcms_Transform` reads it back (`SkJpegCodec::allocateStorage` only
+   allocates a separate `fColorXformSrcRow` when the destination is not
+   4 bytes per pixel).
+3. Without a colour transform the destination is only written, which is fast.
+
+Evidence on the Pixel 10 Pro:
+
+* **simpleperf** of the decode loop (build with
+  `flutter build apk --profile --dart-define=DECODE_LOOP=4000x3000_display_p3_profile.jpg`,
+  the manifest marks the app `profileable`): 96% of cycles in skcms, 92.6% in
+  `skcms_private::baseline::Exec_load_8888`, and 99.9% of those on the
+  instruction after its `ldr q0, [x2, x8]` source load, i.e. a memory stall.
+* **skcms alone** (same Skia revision, NDK build, normal heap memory) converts
+  4000x3000 P3 to sRGB in ~136 ms on the same phone.
+* **`native/build_and_run.sh`** reproduces it outside Flutter: it maps each
+  host-visible Vulkan memory type and times the same 4000x3000 conversion.
+
+  | memory type | in place (what happens today) | from a heap scratch row |
+  | --- | ---: | ---: |
+  | HOST_COHERENT, not cached | 2000-2500 ms | 140 ms |
+  | HOST_CACHED | 142 ms | 140 ms |
+
+This likely also explains why iOS shows a much smaller penalty in the
+original report (Apple GPUs have cached unified memory): only the real
+conversion cost remains.
+
+## Possible fixes
+
+* Flutter: when `DecodeToBitmap` will need a colour-space conversion, allocate
+  the destination with `DeviceBufferDescriptor::readback = true` (host-cached).
+  The decoder already calls `DeviceBuffer::Flush()` before upload, which
+  handles non-coherent memory.
+* Skia: have `SkJpegCodec` always transform from a scratch row instead of in
+  place, so it never reads back from the destination.
+
+`HandlePremultiplication()` and `ResizeOnCpu()` also read the decoded bitmap
+back on the CPU, so unpremultiplied images and CPU-resized images may be
+affected in the same way (not measured here).

@@ -3,6 +3,8 @@
         android:label="p3_decode_repro"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Allows simpleperf profiling of profile/release builds. -->
+        <profileable android:shell="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

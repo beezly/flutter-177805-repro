@@ -3,7 +3,17 @@ import 'package:material_ui/material_ui.dart';
 
 import 'benchmark.dart';
 
-void main() => runApp(const MaterialApp(home: BenchmarkPage()));
+/// `--dart-define=DECODE_LOOP=<asset>` decodes that asset in a loop forever,
+/// for profiling with simpleperf.
+const _decodeLoop = String.fromEnvironment('DECODE_LOOP');
+
+void main() {
+  if (_decodeLoop.isNotEmpty) {
+    WidgetsFlutterBinding.ensureInitialized();
+    decodeLoop(_decodeLoop);
+  }
+  runApp(const MaterialApp(home: BenchmarkPage()));
+}
 
 class BenchmarkPage extends StatefulWidget {
   const BenchmarkPage({super.key});
