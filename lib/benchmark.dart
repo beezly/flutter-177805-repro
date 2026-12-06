@@ -9,6 +9,10 @@ const images = [
   '1000x750_no_profile.jpg',
   '1000x750_srgb_profile.jpg',
   '1000x750_display_p3_profile.jpg',
+  '4000x3000_no_profile.webp',
+  '4000x3000_display_p3_profile.webp',
+  '1000x750_no_profile.webp',
+  '1000x750_display_p3_profile.webp',
 ];
 
 /// Decodes each image [runs] times with `instantiateImageCodec` +
@@ -61,7 +65,13 @@ Future<String> runDecodeBenchmark({int runs = 10, int? targetWidth}) async {
 Future<String> runAll() async {
   final full = await runDecodeBenchmark();
   final small = await runDecodeBenchmark(targetWidth: 800);
-  return '$full\n\n$small\n';
+  final result = '$full\n\n$small\n';
+  // Print line by line: Android's log truncates long messages.
+  for (final line in result.split('\n')) {
+    // ignore: avoid_print
+    print(line);
+  }
+  return result;
 }
 
 /// Decodes [name] at full size forever, printing each decode time.

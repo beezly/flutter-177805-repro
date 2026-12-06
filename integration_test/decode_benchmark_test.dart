@@ -8,8 +8,6 @@ void main() {
   testWidgets('decode benchmark', (tester) async {
     late String result;
     await tester.runAsync(() async => result = await runAll());
-    // ignore: avoid_print
-    print('\n$result');
     binding.reportData = {'markdown': result};
   }, timeout: const Timeout(Duration(minutes: 10)));
 }
